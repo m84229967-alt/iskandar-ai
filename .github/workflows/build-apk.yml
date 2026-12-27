@@ -1,7 +1,6 @@
-name: Build Iskandar APK
-on:
-  push:
-  workflow_dispatch:
+
+name: Build APK
+on: [push, workflow_dispatch]
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -10,22 +9,47 @@ jobs:
       - name: Unzip project
         run: |
           mkdir -p src
-          unzip -o *.zip -d src
-          find src -maxdepth 3 -type f | sort
-          echo "===== ORIGINAL BUILD FILE ====="
-          cat src/.github/workflows/build.yml || find src -name "*.yml" -exec cat {} \;
-      - uses: actions/setup-java@v4
+          unzip -q *.zip -d src
+          find src -maxdepth 3 -name "settings.gradle*" -print
+      - name: Detect Android project directory
+        id: detect
+        run: |
+          SETTINGS=$(find src -name "settings.gradle.kts" | head -n 1)
+          if [ -z "$SETTINGS" ]; then SETTINGS=$(find src -name "settings.gradle" | head -n 1); fi
+          echo "app_dir=$(dirname "$SETTINGS")" >> "$GITHUB_OUTPUT"
+          echo "Found: $SETTINGS"
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK, NDK, and CMake
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.2.12479018"
+      - name: Clone official llama.cpp
+        run: |
+          LLAMA_DIR="${{ steps.detect.outputs.app_dir }}/app/src/main/cpp/llama.cpp"
+          if [ ! -f "$LLAMA_DIR/CMakeLists.txt" ]; then
+            git clone --depth 1 https://github.com/ggml-org/llama.cpp.git "$LLAMA_DIR"
+          fi
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ensure Gradle wrapper
+        run: |
+          cd "${{ steps.detect.outputs.app_dir }}"
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            gradle wrapper --gradle-version 8.9
+          fi
+          chmod +x gradlew
       - name: Build debug APK
         run: |
-          GRADLEW=$(find src -name gradlew | head -n 1)
-          cd "$(dirname "$GRADLEW")"
-          chmod +x gradlew
+          cd "${{ steps.detect.outputs.app_dir }}"
           ./gradlew assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: iskandar-apk
-          path: src/**/*.apk
+          name: Iskandar-APK
+          path: ${{ steps.detect.outputs.app_dir }}/app/build/outputs/apk/debug/*.apk
