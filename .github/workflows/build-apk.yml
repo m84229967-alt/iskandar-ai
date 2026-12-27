@@ -1,0 +1,31 @@
+name: Build Iskandar APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip project
+        run: |
+          mkdir -p src
+          unzip -o *.zip -d src
+          find src -maxdepth 3 -type f | sort
+          echo "===== ORIGINAL BUILD FILE ====="
+          cat src/.github/workflows/build.yml || find src -name "*.yml" -exec cat {} \;
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Build debug APK
+        run: |
+          GRADLEW=$(find src -name gradlew | head -n 1)
+          cd "$(dirname "$GRADLEW")"
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iskandar-apk
+          path: src/**/*.apk
